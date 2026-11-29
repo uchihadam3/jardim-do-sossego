@@ -94,31 +94,61 @@ export function createUI({ project, thumbs, audio }) {
     if (!pickSpot) return; const G = U.game, lvl = G.level();
     sheet.querySelectorAll('.seed').forEach((b) => { const sp = SPECIES_LIST.find((s) => s.id === b.dataset.id); b.classList.toggle('poor', G.state.coins < sp.price && sp.lvl <= lvl && !(G.state.seedbox[sp.id] > 0)); });
   };
-  let pickTab = null, fillBed = false, pickPage = 0;
+  let pickTab = null, fillBed = false, pickPage = 0, pickQuery = '';
+  // search: no accents, no capitals ("orquidea" finds "Orquídea")
+  const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const PLACE = { bed: 'num canteiro', pot: 'num vaso', hang: 'num vaso suspenso', window: 'numa jardineira', pond: 'no lago', tree: 'no lugar de uma árvore', arch: 'num arco', veg: 'na horta', green: 'na estufa' };
   U.picker = (spot, list, tab) => {
-    U.closeCards(); pickSpot = spot; pickList = list; U.open = 'picker';
+    // the same picker again (a tab, a page, a letter typed): only the cards change, so the search box keeps its text and the keyboard stays open
+    const same = U.open === 'picker' && pickSpot === spot && !!sheet.querySelector('#pk-q');
+    if (!same) { U.closeCards(); pickQuery = ''; }
+    pickSpot = spot; pickList = list; U.open = 'picker';
     const G = U.game, S = G.state, sibs = G.siblings(spot).length;
     const open = list.filter((x) => !x.locked && !x.off).reverse(), soon = [...list.filter((x) => x.off && !x.locked), ...list.filter((x) => x.locked).slice(0, 4)];
     const rec = S.recent.map((id) => open.find((x) => x.sp.id === id)).filter(Boolean).slice(0, 8);
     const tier = (a, b) => open.filter((x) => x.cat !== 'rara' && x.sp.lvl >= a && x.sp.lvl <= b);
     const tabs = [['box', 'Guardadas', open.filter((x) => x.box > 0)], ['rec', 'Recentes', rec], ['season', 'Na estação', open.filter((x) => G.sys.inSeason(x.sp))], ['t1', 'Simples', tier(1, 3)], ['t2', 'Especiais', tier(4, 7)], ['t3', 'Nobres', tier(8, 99)], ['folhagem', 'Folhagens', open.filter((x) => x.cat === 'folhagem')], ['horta', 'Horta', open.filter((x) => x.cat === 'horta')], ['rara', 'Raras', open.filter((x) => x.cat === 'rara')], ['all', 'Todas', open]]
       .filter(([k, , l]) => l.length && (k === 'all' || k === 'rec' || k === 'box' || (open.length > 8 && l.length < open.length)));
-    const boxN = open.reduce((n, x) => n + (x.box || 0), 0); U._boxN = U._boxN || {}; if (!tab && boxN > (U._boxN[spot.type] || 0)) pickTab = 'box'; U._boxN[spot.type] = boxN; // a seedling was just put away: show the saved ones first
+    const boxN = open.reduce((n, x) => n + (x.box || 0), 0); U._boxN = U._boxN || {}; if (!tab && !same && boxN > (U._boxN[spot.type] || 0)) pickTab = 'box'; U._boxN[spot.type] = boxN; // a seedling was just put away: show the saved ones first
     pickTab = tab || (tabs.some((t) => t[0] === pickTab) ? pickTab : rec.length ? 'rec' : 'all'); if (!tabs.some((t) => t[0] === pickTab)) pickTab = 'all';
+    // what to show: the tab, or everything for this place whose name matches what she typed (ready to plant first, then later in the year, then later levels)
+    const q = fold(pickQuery), rank = (x) => { const n = fold(x.sp.name); return (x.locked ? 6 : x.off ? 3 : 0) + (n.startsWith(q) ? 0 : n.split(/[\s-]+/).some((w) => w.startsWith(q)) ? 1 : 2); };
+    const full = q ? list.filter((x) => fold(x.sp.name).includes(q)).sort((a, b) => rank(a) - rank(b) || a.sp.name.localeCompare(b.sp.name, 'pt'))
+      : [...tabs.find((t) => t[0] === pickTab)[2], ...(pickTab === 'all' ? soon : [])];
     // pages instead of scrolling: only as many cards as fit in the sheet
-    const full = [...tabs.find((t) => t[0] === pickTab)[2], ...(pickTab === 'all' ? soon : [])], many = fillBed && sibs > 1, per = innerWidth <= 520 ? 8 : Math.max(5, Math.floor((innerWidth - 24) / 104)) * (innerHeight < 700 ? 1 : 2), pages = Math.max(1, Math.ceil(full.length / per));
-    if (U._pk !== spot.id + pickTab) { U._pk = spot.id + pickTab; pickPage = 0; } pickPage = Math.max(0, Math.min(pages - 1, pickPage)); const shown = full.slice(pickPage * per, pickPage * per + per);
+    const many = fillBed && sibs > 1, per = innerWidth <= 520 ? 8 : Math.max(5, Math.floor((innerWidth - 24) / 104)) * (innerHeight < 700 ? 1 : 2), pages = Math.max(1, Math.ceil(full.length / per));
+    if (U._pk !== spot.id + pickTab + '|' + q) { U._pk = spot.id + pickTab + '|' + q; pickPage = 0; } pickPage = Math.max(0, Math.min(pages - 1, pickPage)); const shown = full.slice(pickPage * per, pickPage * per + per);
     const cardHtml = ({ sp, locked, off, box }) => `<button class="seed ${locked || off ? 'locked' : ''}" data-id="${sp.id}" title="${sp.info}"><div class="th"><img alt="" ${TH(sp.id)}>${locked ? `<em>Nível ${sp.lvl}</em>` : off ? `<em>${['Primavera', 'Verão', 'Outono', 'Inverno'][sp.season]}</em>` : ''}${!locked && !off && G.sys.inSeason(sp) ? `<i class="fav" title="Na estação">${ICON('flower')}</i>` : ''}</div><b>${sp.name}</b><div class="meta"><span class="price ${box ? 'box' : ''}">${box ? `Guardada ×${box}` : `${ICON('coin')}${many ? sp.price * sibs : sp.price}`}</span><span>${ICON('clock')}${fmtTime(sp.grow)}</span></div></button>`;
-    sheet.innerHTML = `<div class="sheet-h"><div><b>O que vamos plantar?</b><span>Plantas para ${SPOT_NAMES[spot.type]}</span></div>${pages > 1 ? `<div class="pager"><button data-pg="-1" ${pickPage ? '' : 'disabled'} aria-label="Página anterior">‹</button><span>${pickPage + 1} de ${pages}</span><button data-pg="1" ${pickPage < pages - 1 ? '' : 'disabled'} aria-label="Próxima página">›</button></div>` : ''}<button class="x" aria-label="Fechar">${ICON('x')}</button></div>
-      <div class="chipsrow">${tabs.length > 1 ? tabs.map(([k, n, l]) => `<button class="fchip ${k === pickTab ? 'on' : ''}" data-ptab="${k}">${n}<i>${l.length}</i></button>`).join('') : ''}${sibs > 1 ? `<button class="fchip fill ${fillBed ? 'on' : ''}" data-fill aria-pressed="${fillBed}">${fillBed ? 'Enchendo' : 'Encher'} os ${sibs} lugares vazios</button>` : ''}</div>
-      <div class="seeds ${U._pgDir ? (U._pgDir > 0 ? 'inR' : 'inL') : ''}">${shown.map(cardHtml).join('')}</div>`; U._pgDir = 0;
+    if (!same) {
+      sheet.innerHTML = `<div class="sheet-h"><div><b>O que vamos plantar?</b><span>Plantas para ${SPOT_NAMES[spot.type]}</span></div><div class="pager" id="pk-pg"></div><button class="x" aria-label="Fechar">${ICON('x')}</button></div>
+        <div class="pk-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="pk-q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Procurar pelo nome da planta" aria-label="Procurar planta pelo nome"><button class="pk-clear" id="pk-clear" hidden aria-label="Apagar a busca">${ICON('x')}</button></div>
+        <div class="chipsrow" id="pk-chips"></div><div class="seeds" id="pk-seeds"></div>`;
+      const inp = sheet.querySelector('#pk-q'), clr = sheet.querySelector('#pk-clear');
+      inp.oninput = () => { pickQuery = inp.value; clr.hidden = !inp.value; U.picker(pickSpot, pickList, pickTab); };
+      inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { if (inp.value) { e.preventDefault(); inp.value = ''; inp.oninput(); } else U.closeCards(); } }; // Enter: hide the keyboard to see the results
+      clr.onclick = () => { click(); inp.value = ''; inp.oninput(); };
+      sheet.querySelector('.x').onclick = () => { click(); U.closeCards(); };
+    }
+    // pager
+    const pg = sheet.querySelector('#pk-pg'); pg.innerHTML = pages > 1 ? `<button data-pg="-1" ${pickPage ? '' : 'disabled'} aria-label="Página anterior">‹</button><span>${pickPage + 1} de ${pages}</span><button data-pg="1" ${pickPage < pages - 1 ? '' : 'disabled'} aria-label="Próxima página">›</button>` : ''; pg.hidden = pages < 2;
+    // tabs (or, while searching, how many were found)
+    const fill = sibs > 1 ? `<button class="fchip fill ${fillBed ? 'on' : ''}" data-fill aria-pressed="${fillBed}">${fillBed ? 'Enchendo' : 'Encher'} os ${sibs} lugares vazios</button>` : '';
+    sheet.querySelector('#pk-chips').innerHTML = q ? `<span class="pk-n">${full.length ? `${full.length} ${full.length > 1 ? 'plantas' : 'planta'} com “${esc(pickQuery.trim())}”` : ''}</span>${fill}`
+      : `${tabs.length > 1 ? tabs.map(([k, n, l]) => `<button class="fchip ${k === pickTab ? 'on' : ''}" data-ptab="${k}">${n}<i>${l.length}</i></button>`).join('') : ''}${fill}`;
+    // the cards
+    let empty = '';
+    if (q && !full.length) { const there = SPECIES_LIST.filter((s) => fold(s.name).includes(q) && (!s.hybrid || S.hybrids.includes(s.id))).slice(0, 3);
+      empty = there.length ? there.map((s) => { const ts = s.spots.filter((t) => t !== 'green'), ws = (ts.length ? ts : s.spots).slice(0, 2).map((t) => PLACE[t] || t); return `<b>${s.name}</b> não nasce aqui: vai ${ws.join(' ou ')}.`; }).join('<br>')
+        : 'Nenhuma planta com esse nome. Tente só um pedacinho dele, como “rosa” ou “orqui”.'; }
+    const grid = sheet.querySelector('#pk-seeds'); grid.classList.remove('inR', 'inL'); if (U._pgDir) { void grid.offsetWidth; grid.classList.add(U._pgDir > 0 ? 'inR' : 'inL'); } U._pgDir = 0;
+    grid.innerHTML = empty ? `<p class="pk-empty">${empty}</p>` : shown.map(cardHtml).join('');
     const turn = (d) => { const np = pickPage + d; if (np < 0 || np >= pages) return false; click(); pickPage = np; U._pgDir = d; U.picker(spot, list, pickTab); return true; };
-    if (pages > 1) { const sw = sheet.querySelector('.seeds'); sw.onpointerdown = (e) => { const x0 = e.clientX, y0 = e.clientY; const end = (u) => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); if (u.type !== 'pointerup') return; const dx = u.clientX - x0, dy = u.clientY - y0; if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.3) { U._swiped = performance.now(); turn(dx < 0 ? 1 : -1); } }; window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); }; } // dragging sideways turns the page, like the arrows
-    sheet.querySelectorAll('.seed').forEach((b) => (b.onclick = () => { if (performance.now() - (U._swiped || 0) < 450) return; const n = many ? G.chooseMany(spot, b.dataset.id) : G.choose(spot, b.dataset.id) ? 1 : 0; if (n) U.closeCards(); }));
+    grid.onpointerdown = pages > 1 ? (e) => { const x0 = e.clientX, y0 = e.clientY; const end = (u) => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); if (u.type !== 'pointerup') return; const dx = u.clientX - x0, dy = u.clientY - y0; if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.3) { U._swiped = performance.now(); turn(dx < 0 ? 1 : -1); } }; window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); } : null; // dragging sideways turns the page, like the arrows
+    grid.querySelectorAll('.seed').forEach((b) => (b.onclick = () => { if (performance.now() - (U._swiped || 0) < 450) return; const n = many ? G.chooseMany(spot, b.dataset.id) : G.choose(spot, b.dataset.id) ? 1 : 0; if (n) U.closeCards(); }));
     sheet.querySelectorAll('[data-ptab]').forEach((b) => (b.onclick = () => { click(); U.picker(spot, list, b.dataset.ptab); }));
-    sheet.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => turn(+b.dataset.pg)));
+    pg.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => turn(+b.dataset.pg)));
     const fb = sheet.querySelector('[data-fill]'); if (fb) fb.onclick = () => { click(); fillBed = !fillBed; U.picker(spot, list, pickTab); };
-    sheet.querySelector('.x').onclick = () => { click(); U.closeCards(); };
     sheet.classList.add('on'); refreshPicker();
   };
 

@@ -82,6 +82,13 @@ body.playing #tags{opacity:1;visibility:visible}
 .sheet-h b{font-family:var(--display);font-weight:600;font-size:19px;display:block}
 .sheet-h span{font-size:13px;color:var(--ink-soft);font-weight:700}
 .x{width:38px;height:38px;border-radius:50%;background:var(--paper-2);display:grid;place-items:center;flex:none}
+.pk-search{position:relative;display:flex;align-items:center;margin:0 max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px))}
+.pk-search>.ic{position:absolute;left:12px;width:18px;height:18px;color:var(--ink-soft);pointer-events:none}
+.pk-search input{flex:1;min-width:0;height:40px;border-radius:999px;border:2px solid var(--line);background:#fff;padding:0 40px 0 38px;font:inherit;font-weight:700;font-size:16px;color:var(--ink);outline:none;-webkit-appearance:none;appearance:none}
+.pk-search input:focus{border-color:var(--leaf)} .pk-search input::placeholder{color:var(--ink-soft);font-weight:600;opacity:.85} .pk-search input::-webkit-search-cancel-button{display:none}
+.pk-clear{position:absolute;right:6px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--paper-2);color:var(--ink-soft)} .pk-clear .ic{width:14px;height:14px} .pk-clear[hidden]{display:none}
+.pk-n{align-self:center;font-weight:800;font-size:13px;color:var(--ink-soft);margin-right:auto} .pager[hidden]{display:none}
+.pk-empty{grid-column:1/-1;margin:4px 2px 10px;padding:12px 14px;border-radius:14px;background:var(--paper-2);font-size:14px;line-height:1.45;font-weight:600;color:var(--ink)}
 .chipsrow{display:flex;gap:6px;flex-wrap:wrap;padding:0 max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px))}
 .chipsrow.in{padding:0 0 10px}
 .fchip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--paper-2);font-family:var(--display);font-weight:500;font-size:13.5px;color:var(--ink)}
@@ -332,6 +339,7 @@ body.indoors.playing #b-exit{display:inline-flex} body.photo #b-exit,body.placin
 <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M4 20c0-9 5.500-15 16-16 0 10.500-5.500 16-13 16l-1.500 1.500" fill="#5e9c55"/><path d="M6 19c3-5 6.500-8.500 11-11.500" stroke="#dff0cf" stroke-width="1.6" fill="none" stroke-linecap="round"/></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 7v5.500l3.500 2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="10.500" rx="3" fill="currentColor"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15.2 15.2l5 5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/></symbol>
 <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 9h14l-1.200 10.500a2 2 0 0 1-2 1.800H8.200a2 2 0 0 1-2-1.800z" fill="#e2685f"/><path d="M8.500 11V7.500a3.500 3.500 0 0 1 7 0V11" fill="none" stroke="#2c4535" stroke-width="2.200" stroke-linecap="round"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M3.500 5.500C6.500 4.500 9.500 4.800 12 6.500c2.500-1.700 5.500-2 8.500-1V19c-3-1-6-.700-8.500 1-2.500-1.700-5.500-2-8.500-1z" fill="#5e9c55"/><path d="M12 6.500V20" stroke="#fbfaf1" stroke-width="1.800"/></symbol>
