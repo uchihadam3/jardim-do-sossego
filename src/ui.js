@@ -378,13 +378,15 @@ export function createUI({ project, thumbs, audio }) {
     const G = U.game, S = G.state, sys = G.sys;
     const chips = Object.keys(S.basket).filter((k) => S.basket[k] > 0 && SPECIES[k]).sort((a, b) => S.basket[b] - S.basket[a]);
     const cards = S.orders.map((o) => { const ok = sys.canDeliver(o);
-      return `<div class="order ${ok ? 'ok' : ''}"><div class="o-h"><b>${o.who}</b><span>${o.why}</span></div>
+      return `<div class="order ${ok ? 'ok' : ''} ${o.kind === 'big' ? 'big' : ''}"><div class="o-h">${o.kind === 'big' ? '<em class="o-tag">Encomenda grande</em>' : o.kind === 'now' ? '<em class="o-tag now">Pronta entrega</em>' : ''}<b>${o.who}</b><span>${o.why}</span></div>
         <div class="o-items">${o.items.map((it) => { const have = Math.min(it.n, S.basket[it.sp] || 0); return `<div class="o-it ${have >= it.n ? 'full' : ''}"><img alt="" ${TH(it.sp)}><b>${have}/${it.n}</b><small>${SPECIES[it.sp].name}</small>${have < it.n && !G.count((p) => p.sp === it.sp) ? `<i class="o-tip">plante ${PLACE[(SPECIES[it.sp].spots.find((t) => t !== 'green') || SPECIES[it.sp].spots[0])] || ''}</i>` : ''}</div>`; }).join('')}</div>
         <div class="o-f"><span class="rew">${ICON('coin')}${o.coins}${o.adubo ? ` <i>+ ${o.adubo} adubo</i>` : ''}</span><button class="btn ghost" data-no="${o.id}">Dispensar</button><button class="btn" data-go="${o.id}" ${ok ? '' : 'disabled'}>Entregar</button></div></div>`; }).join('');
     openModal(`<div class="p-h"><h2>Banquinha de flores</h2><button class="x" data-close aria-label="Fechar">${ICON('x')}</button></div>
       <p>Cada presente recolhido põe uma flor na cesta. Junte as que os vizinhos pedem e entregue.</p>
       ${cards ? `<div class="orders">${cards}</div>` : `<p class="hint empty">${S.stats.collected ? 'Nenhum pedido agora. Os vizinhos passam por aqui de tempos em tempos.' : 'Recolha o primeiro presente de uma flor e os vizinhos começam a aparecer.'}</p>`}
-      <div class="basket"><b>Sua cesta</b>${chips.length ? chips.map((k) => `<span class="chip"><img alt="" ${TH(k)}>${S.basket[k]}</span>`).join('') : '<small>vazia por enquanto</small>'}<span class="chip adubo" title="Adubo">${ICON('leaf')}${S.adubo} adubo</span></div>`);
+      <div class="basket"><b>Sua cesta</b>${chips.length ? chips.map((k) => `<span class="chip"><img alt="" ${TH(k)}>${S.basket[k]}</span>`).join('') : '<small>vazia por enquanto</small>'}<span class="chip adubo" title="Adubo">${ICON('leaf')}${S.adubo} adubo</span></div>
+      ${sys.spareValue() > 0 ? `<div class="sell"><span>O que não está em nenhum pedido pode ser vendido na feirinha.</span><button class="btn ghost" id="o-sell">${ICON('coin')} Vender o que sobra por ${sys.spareValue()}</button></div>` : ''}`);
+    { const sb = modal.querySelector('#o-sell'); if (sb) sb.onclick = () => { if (sb.dataset.sure) { sys.sell(); U.hud(); U.orders(); } else { click(); sb.dataset.sure = 1; sb.textContent = `Vender mesmo? (+${sys.spareValue()})`; } }; }
     modal.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { if (sys.deliver(+b.dataset.go)) { U.hud(); U.orders(); } }));
     modal.querySelectorAll('[data-no]').forEach((b) => (b.onclick = () => { click(); if (b.dataset.sure) { sys.dismiss(+b.dataset.no); U.orders(); } else { b.dataset.sure = 1; b.textContent = 'Dispensar mesmo?'; } }));
   };

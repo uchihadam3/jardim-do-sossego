@@ -38,6 +38,21 @@ for (const st of stages) {
   ok(`${st.name}: every wish of the day can be done, from three kinds of thing`, !r.wbad.length && r.three >= 10, JSON.stringify({ bad: r.wbad.slice(0, 6), three: r.three }));
   ok(`${st.name}: wishes vary from day to day`, r.kinds.length >= (st.name === 'início' ? 7 : 11) && r.texts >= 14, JSON.stringify({ kinds: r.kinds.length, texts: r.texts, list: r.kinds.join(',') }));
 }
+// a basket full of presents: many orders, big ones, ready-to-deliver ones, and the rest can be sold
+const r4 = await p.evaluate(() => { const g = window.__game, S = g.state, sys = g.game.sys, SP = Object.fromEntries(g.SPECIES_LIST.map((s) => [s.id, s]));
+  S.basket = { girassol: 14, tomate: 12, manjericao: 9, samambaia: 6, margarida: 11, lavanda: 5, alface: 7 }; const kinds = {}, sizes = [], coins = []; let bad = 0, nowOk = 0, nowN = 0;
+  for (let i = 0; i < 60; i++) { S.orders = []; const o = sys.genOrder(); if (!o) continue; kinds[o.kind] = (kinds[o.kind] || 0) + 1; sizes.push(o.items.length); coins.push(o.coins);
+    if (o.kind === 'now') { nowN++; if (sys.canDeliver(o)) nowOk++; } if (!sys.orderOk(o)) bad++; }
+  S.orders = []; S.orderT = 0; for (let i = 0; i < 10 && S.orders.length < sys.maxOrders(); i++) { const o = sys.genOrder(); if (o) S.orders.push(o); }
+  const many = S.orders.length, big = sys.genOrder('big'); S.orders.push(big); const spare = sys.spareValue(), c0 = S.coins, sold = sys.sell(), reservedKept = S.orders.every((o) => o.items.every((it) => (S.basket[it.sp] || 0) >= Math.min(it.n, 0) )); const left = sys.spareValue();
+  return { kinds, maxItems: Math.max(...sizes), avgItems: +(sizes.reduce((a, b) => a + b, 0) / sizes.length).toFixed(1), maxCoins: Math.max(...coins), bad, nowN, nowOk, many, max: sys.maxOrders(), bigItems: big && big.items.length, bigN: big && big.items.reduce((a, it) => a + it.n, 0), spare, sold, gain: S.coins - c0, left }; });
+ok('a full basket brings all kinds of order: ready to deliver, normal and big', r4.kinds.now > 5 && r4.kinds.normal > 5 && r4.kinds.big > 5 && !r4.bad, JSON.stringify(r4.kinds));
+ok('ready-to-deliver orders can be delivered at once', r4.nowN > 0 && r4.nowOk === r4.nowN, JSON.stringify({ now: r4.nowN, ok: r4.nowOk }));
+ok('big orders ask for four or more different things, in larger amounts', r4.bigItems >= 4 && r4.bigN >= 12 && r4.maxItems >= 4, JSON.stringify({ items: r4.bigItems, total: r4.bigN, avg: r4.avgItems, maxCoins: r4.maxCoins }));
+ok('up to six orders wait at the stall at once', r4.many === r4.max && r4.max === 6, JSON.stringify({ many: r4.many, max: r4.max }));
+ok('what is left over is sold at the fair, keeping what the orders need', r4.sold > 0 && r4.gain === r4.sold && r4.left === 0, JSON.stringify({ spare: r4.spare, sold: r4.sold, gain: r4.gain, left: r4.left }));
+const r5 = await p.evaluate(() => { const g = window.__game, S = g.state; g.ui.orders(); const m = document.querySelector('#modal'); return { big: !!m.querySelector('.order.big .o-tag'), cards: m.querySelectorAll('.order').length }; });
+ok('the stall shows the big order with its tag', r5.big && r5.cards >= 6, JSON.stringify(r5)); await p.evaluate(() => window.__game.ui.closeModal());
 // an old impossible order (a tree she does not have) is replaced
 const r2 = await p.evaluate(() => { const g = window.__game, S = g.state, sys = g.game.sys; for (const id of Object.keys(S.plants)) if (S.plants[id].sp === 'ipe_amarelo') delete S.plants[id];
   S.orders = [{ id: 1, who: 'Dona Lúcia', why: 'x', items: [{ sp: 'ipe_amarelo', n: 2 }], coins: 10, xp: 1, adubo: 0 }]; sys.tidyOrders(); return { n: S.orders.length, items: S.orders.map((o) => o.items.map((i) => i.sp).join('+')) }; });
