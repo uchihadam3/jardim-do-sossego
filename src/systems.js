@@ -13,16 +13,23 @@ export const SEASONS = [
 ];
 export const SEASON_DAYS = 3; // real days per season
 
+// Each neighbour has her own taste, so the orders vary: flowers for the table, herbs for tea, vegetables for the kitchen, plants in pots...
+const flower = (sp) => !sp.veg && !sp.foliage && !sp.tree, potty = (sp) => sp.spots.some((t) => t === 'pot' || t === 'hang' || t === 'window');
 const NEIGHBORS = [
-  { n: 'Dona Lúcia', l: ['quer enfeitar a mesa do café.', 'vai receber as netas no domingo.', 'está montando um arranjo para a igreja.'] },
-  { n: 'Seu Antônio', l: ['quer fazer uma surpresa para a esposa.', 'vai visitar um velho amigo.', 'precisa alegrar a barbearia.'] },
-  { n: 'Bia', l: ['está decorando a festa de aniversário.', 'quer um buquê para a professora.', 'vai fazer uma coroa de flores.'] },
-  { n: 'Padaria da praça', l: ['quer flores frescas no balcão.', 'vai enfeitar a vitrine.'] },
-  { n: 'Tia Zezé', l: ['está preparando um chá da tarde.', 'quer perfumar a sala.', 'vai presentear a vizinha nova.'] },
-  { n: 'Professor Henrique', l: ['quer mostrar as flores para a turma.', 'está montando um herbário.'] },
-  { n: 'Marina', l: ['vai se casar no sábado!', 'quer flores para o ateliê.', 'está fazendo sabonetes artesanais.'] },
-  { n: 'Seu Joaquim da feira', l: ['quer vender buquês na barraca.', 'precisa de enfeite para a banca.'] },
+  { n: 'Dona Lúcia', likes: (sp) => flower(sp) && sp.spots.includes('bed'), l: ['quer enfeitar a mesa do café.', 'vai receber as netas no domingo.', 'está montando um arranjo para a igreja.'] },
+  { n: 'Seu Antônio', likes: (sp) => flower(sp), l: ['quer fazer uma surpresa para a esposa.', 'vai visitar um velho amigo.', 'precisa alegrar a barbearia.'] },
+  { n: 'Bia', likes: (sp) => !!sp.veg || /morango|amora|framboesa|mirtilo|tomate/.test(sp.id), l: ['quer fazer uma salada colorida.', 'vai levar lanche para a escola.', 'está aprendendo a cozinhar com a mãe.'] },
+  { n: 'Padaria da praça', likes: (sp) => !!sp.veg || flower(sp), l: ['quer flores frescas no balcão.', 'vai enfeitar a vitrine.', 'precisa de temperos para o pão de ervas.'] },
+  { n: 'Tia Zezé', likes: (sp) => potty(sp), l: ['está preparando um chá da tarde.', 'quer perfumar a sala.', 'vai presentear a vizinha nova.'] },
+  { n: 'Professor Henrique', likes: (sp) => !S0.mast || !(S0.mast[sp.id] > 3), l: ['quer mostrar as plantas para a turma.', 'está montando um herbário.', 'quer desenhar folhas e flores diferentes.'] },
+  { n: 'Marina', likes: (sp) => flower(sp) && (sp.lvl >= 5 || /lavanda|rosa|camomila|calendula/.test(sp.id)), l: ['vai se casar no sábado!', 'quer flores para o ateliê.', 'está fazendo sabonetes artesanais.'] },
+  { n: 'Seu Joaquim da feira', likes: (sp) => !!sp.veg, l: ['quer vender cestas na barraca.', 'precisa de enfeite para a banca.', 'diz que o que é da Eliane vende primeiro.'] },
+  { n: 'Dona Cida', likes: (sp) => /hortela|camomila|erva|capim|alecrim|manjericao|melissa|lavanda|boldo|cidreira|tomilho|salvia|oregano/.test(sp.id) || (!!sp.veg && sp.lvl <= 6), l: ['quer fazer um chá caseiro.', 'está com saudade do quintal da mãe dela.', 'vai preparar um almoço para a família.'] },
+  { n: 'Pedrinho', likes: (sp) => flower(sp) && sp.h >= 0.5, l: ['quer flores bem grandes para a mãe.', 'vai fazer um trabalho de ciências.', 'quer ver quem cresce mais alto.'] },
+  { n: 'Ateliê da Lena', likes: (sp) => !!sp.foliage || potty(sp), l: ['quer folhagens para a vitrine.', 'vai pintar um quadro de plantas.', 'está arrumando um cantinho verde para as alunas.'] },
+  { n: 'Floricultura da esquina', likes: (sp) => flower(sp), l: ['ficou sem estoque e pediu socorro.', 'tem um casamento grande para enfeitar.', 'quer flores que só o seu jardim tem.'] },
 ];
+let S0 = null;
 
 // goal list: tiers share an id prefix
 const T = (id, name, desc, tiers, v) => tiers.map(([goal, r], i) => ({ id: id + i, name: tiers.length > 1 ? `${name} ${['I', 'II', 'III', 'IV'][i]}` : name, desc: desc.replace('#', goal), goal, r, v }));
@@ -98,24 +105,35 @@ export function attachSystems(G, { S, world, fx, audio, gardener, ui, addCoins, 
   sys.log = (text) => { S.log.push({ d: day() + 1, t: text }); if (S.log.length > 60) S.log.shift(); };
 
   // ---------- neighbours' orders ----------
-  const available = () => {
-    const lvl = level(), types = new Set(world.spots.filter((s) => S.zones.includes(s.zone)).map((s) => s.type)), se = sys.season().id;
-    return SPECIES_LIST.filter((s) => s.lvl <= lvl && s.spots.some((t) => types.has(t)) && (s.season == null || s.season === se) && (!s.hybrid || S.hybrids.includes(s.id)));
-  };
-  sys.available = available;
+  // A neighbour only asks for what Eliane can really put in her basket:
+  //  - plants she already has in the garden, in flower or close to it (adult plants of any kind, trees included, give presents);
+  //  - or one new plant she can plant right now in a free place and see bloom within a few hours (never a tree, never something locked).
+  const QUICK = 3 * 3600, SOON = 3 * 3600;
+  const mineNow = () => { const m = {}; for (const id in S.plants) { const p = S.plants[id], sp = SPECIES[p.sp]; if (!sp || !world.spots[id]) continue; const e = (m[p.sp] ||= { n: 0, ok: 0 }); e.n++; if (p.grown >= sp.grow || sp.grow - p.grown <= SOON) e.ok++; } return m; };
+  const newOk = (sp, free) => !!sp && sp.gift > 0 && !sp.tree && !sp.climber && sp.grow <= QUICK && (sp.price <= Math.max(60, S.coins) || (S.seedbox[sp.id] || 0) > 0) && G.plantable(sp, free);
+  sys.available = () => { const free = G.freeSpots(), m = mineNow(); return SPECIES_LIST.filter((s) => (m[s.id] && m[s.id].ok) || newOk(s, free)); };
+  // could this order still be filled? (plants can be taken out, levels and seasons change)
+  sys.orderOk = (o, m = mineNow(), free = G.freeSpots()) => o.items.every((it) => { const sp = SPECIES[it.sp]; return !!sp && ((S.basket[it.sp] || 0) >= it.n || (m[it.sp] && m[it.sp].n > 0) || newOk(sp, free)); });
   const genOrder = () => {
-    const lvl = level(), pool = available(), growing = pool.filter((s) => Object.values(S.plants).some((p) => p.sp === s.id));
-    if (!pool.length) return null;
+    S0 = S; const lvl = level(), m = mineNow(), free = G.freeSpots(), seen = (S.orderSeen ||= []);
+    const ready = Object.keys(m).filter((id) => m[id].ok && SPECIES[id].gift > 0), fresh = SPECIES_LIST.filter((sp) => !m[sp.id] && newOk(sp, free)).map((sp) => sp.id);
+    if (!ready.length && !fresh.length) return null;
+    const busy = new Set(S.orders.map((o) => o.who)), pool = NEIGHBORS.filter((w) => !busy.has(w.n)), who = pick(pool.length ? pool : NEIGHBORS);
     const count = lvl < 3 ? 1 : lvl < 6 ? (Math.random() < 0.5 ? 1 : 2) : Math.random() < 0.4 ? 2 : Math.random() < 0.6 ? 3 : 1;
-    const items = [], used = new Set();
-    for (let i = 0; i < count; i++) {
-      const from = growing.length && Math.random() < 0.7 ? growing : pool, sp = pick(from.filter((s) => !used.has(s.id)).length ? from.filter((s) => !used.has(s.id)) : pool);
-      if (used.has(sp.id)) continue; used.add(sp.id);
-      items.push({ sp: sp.id, n: 1 + Math.floor(Math.random() * Math.min(4, 1.5 + lvl / 3)) });
-    }
-    const who = pick(NEIGHBORS), value = items.reduce((a, it) => a + it.n * SPECIES[it.sp].gift, 0);
+    const used = new Set(S.orders.flatMap((o) => o.items.map((it) => it.sp)));
+    // her taste first, then things nobody asked for lately, so every order is a little different
+    const choose = (ids) => { const a = ids.filter((id) => !used.has(id)); if (!a.length) return null; const liked = a.filter((id) => who.likes(SPECIES[id])), base = liked.length ? liked : a, novel = base.filter((id) => !seen.includes(id)); return pick(novel.length ? novel : base); };
+    let wantNew = fresh.length > 0 && (!ready.length || Math.random() < 0.45); const items = [];
+    for (let i = 0; i < count; i++) { let id = null, isNew = false; if (wantNew) { id = choose(fresh); isNew = !!id; wantNew = false; } if (!id) id = choose(ready); if (!id) break; used.add(id);
+      const k = isNew ? 2 : Math.min(4, 1 + m[id].n * 2); items.push({ sp: id, n: 1 + Math.floor(Math.random() * Math.min(k, 1.5 + lvl / 3)) }); }
+    if (!items.length) return null;
+    S.orderSeen = [...items.map((it) => it.sp), ...seen].slice(0, 24);
+    const value = items.reduce((a, it) => a + it.n * SPECIES[it.sp].gift, 0);
     return { id: Date.now() + Math.floor(Math.random() * 1000), who: who.n, why: pick(who.l), items, coins: Math.round(value * 2.4 + 12), xp: items.reduce((a, it) => a + it.n, 0) * 5, adubo: Math.random() < 0.35 ? 1 : 0 };
   };
+  // orders that can no longer be filled are quietly replaced by new ones
+  let orderCheckT = 0;
+  const tidyOrders = () => { const m = mineNow(), free = G.freeSpots(); let changed = false; S.orders = S.orders.map((o) => { if (sys.orderOk(o, m, free)) return o; changed = true; return genOrder(); }).filter(Boolean); if (changed) save(); };
   sys.canDeliver = (o) => o.items.every((it) => (S.basket[it.sp] || 0) >= it.n);
   sys.anyDeliverable = () => S.orders.some(sys.canDeliver);
   sys.deliver = (id) => {
@@ -143,28 +161,60 @@ export function attachSystems(G, { S, world, fx, audio, gardener, ui, addCoins, 
 
   // ---------- wishes of the day: three small things to do, new on every day she visits, for ever ----------
   const lv = () => level(), has = (z) => S.zones.includes(z);
+  // Each wish is something she can do right now (ok), measured as progress since the morning (v - base).
+  // Wishes about one plant carry it in w.sp; wishes about a kind of place in w.t.
+  const adults = () => Object.keys(S.plants).filter((id) => S.plants[id].grown >= (SPECIES[S.plants[id].sp] || {}).grow);
+  const growingN = () => Object.keys(S.plants).length - adults().length;
+  const thirsty = () => Object.keys(S.plants).some((id) => { const sp = SPECIES[S.plants[id].sp]; return sp && (sp.thirst ?? 1) > 0 && !world.spots[id].indoor && world.spots[id].type !== 'pond' && world.spots[id].type !== 'green'; });
+  const pickNew = (free, filter = () => true) => { const all = SPECIES_LIST.filter((sp) => !sp.tree && filter(sp) && G.plantable(sp, free) && (sp.price <= S.coins || (S.seedbox[sp.id] || 0) > 0)), fresh = all.filter((sp) => !(S.plantedBy[sp.id] > 0) && !S.album.includes(sp.id)); return pick(fresh.length ? fresh : all); };
+  const PLACE_W = { pot: 'num vaso', hang: 'num vaso suspenso', window: 'numa jardineira da janela', pond: 'no lago', arch: 'num arco', veg: 'na horta', green: 'na estufa', tree: 'no lugar de uma árvore', casa: 'num vaso dentro de casa' };
+  const freeTypes = (free) => { const ts = new Set(); for (const sp of free) ts.add(sp.indoor ? 'casa' : sp.type); return [...ts].filter((t) => PLACE_W[t]); };
   const WISH = {
-    plant: { t: (n) => `Plante ${n} mudas`, v: () => S.stats.planted, n: () => 3 + Math.min(9, Math.floor(lv() / 2)) },
-    water: { t: (n) => `Regue ${n} vezes`, v: () => S.stats.watered, n: () => 4 + Math.min(10, lv()), ok: () => !S.upg.includes('sprinkler') },
-    collect: { t: (n) => `Recolha ${n} presentes das plantas`, v: () => S.stats.collected, n: () => 5 + Math.min(25, lv() * 2), ok: () => S.stats.collected > 0 },
-    bloom: { t: (n) => `Veja ${n} plantas desabrocharem`, v: () => S.stats.blooms, n: () => 2 + Math.min(6, Math.floor(lv() / 3)), ok: () => S.stats.blooms > 0 },
-    order: { t: () => 'Entregue um pedido na banquinha', v: () => S.stats.orders || 0, n: () => 1, ok: () => S.stats.collected > 3, w: 1.4 },
-    weed: { t: (n) => `Arranque ${n} matinhos`, v: () => S.stats.weeds || 0, n: () => 2, ok: () => G.count() > 6 && count(S.weeds) > 0 },
-    prune: { t: () => 'Faça uma poda numa flor cansada', v: () => S.stats.prunes || 0, n: () => 1, ok: () => count(S.wilt) > 0 },
-    harvest: { t: (n) => `Faça ${n} colheitas na horta`, v: () => S.stats.harvests || 0, n: () => 2 + Math.min(6, Math.floor(lv() / 4)), ok: () => has(7), w: 1.3 },
-    cook: { t: () => 'Prepare um prato no fogão', v: () => S.stats.cooked || 0, n: () => 1, ok: () => S.house.rooms.includes('cozinha') && has(7), w: 1.4 },
-    furn: { t: () => 'Coloque algo novo dentro de casa', v: () => S.stats.furn || 0, n: () => 1, ok: () => (S.stats.visits || 0) > 0 },
-    inplant: { t: () => 'Plante alguma coisa dentro de casa', v: () => S.stats.inplant || 0, n: () => 1, ok: () => (S.stats.visits || 0) > 0 },
-    rest: { t: () => 'Descanse: sente-se um pouco ou tire uma soneca', v: () => (S.stats.sits || 0) + (S.stats.naps || 0), n: () => 1, ok: () => (S.stats.visits || 0) > 0, w: 0.7 },
-    prod: { t: (n) => `Recolha ${n} vezes o que a criação deixou`, v: () => S.stats.prod || 0, n: () => 2, ok: () => (S.stats.prod || 0) > 0 },
-    album: { t: () => 'Faça florir uma espécie nova para o álbum', v: () => S.album.length, n: () => 1, ok: () => S.album.length > 2, w: 1.6 },
-    star: { t: () => 'Ganhe uma estrela de mestre com alguma planta', v: () => G.starsTotal(), n: () => 1, ok: () => S.stats.collected > 20, w: 1.6 },
-    fert: { t: () => 'Use adubo numa planta que está crescendo', v: () => S.stats.fert || 0, n: () => 1, ok: () => S.adubo > 0 },
+    // in the garden
+    plant: { g: 'plantar', t: (n) => `Plante ${n} mudas`, v: () => S.stats.planted, n: () => Math.min(3 + Math.floor(lv() / 3), G.freeSpots().length), ok: () => G.freeSpots().length >= 2 },
+    kinds: { g: 'plantar', t: (n) => `Plante ${n} espécies diferentes`, v: (w) => Object.keys(S.plantedBy).filter((k) => S.plantedBy[k] > ((w.pb || {})[k] || 0)).length, n: () => 2 + Math.floor(Math.random() * 2), ok: () => G.freeSpots().length >= 3 && lv() >= 2, init: (w) => { w.pb = { ...S.plantedBy }; } },
+    plantSp: { g: 'plantar', t: (n, w) => `Plante ${SPECIES[w.sp].name}`, v: (w) => S.plantedBy[w.sp] || 0, n: () => 1, ok: () => G.freeSpots().length > 0, init: (w) => { const sp = pickNew(G.freeSpots()); if (!sp) return false; w.sp = sp.id; }, w: 1.2 },
+    season: { g: 'plantar', t: () => `Plante uma flor da estação (${sys.season().name.toLowerCase()})`, v: (w) => (w.list || []).reduce((a, id) => a + (S.plantedBy[id] || 0), 0), n: () => 1, ok: () => G.freeSpots().length > 0,
+      init: (w) => { const free = G.freeSpots(); w.list = SPECIES_LIST.filter((sp) => !sp.tree && sys.inSeason(sp) && G.plantable(sp, free) && sp.price <= S.coins).map((sp) => sp.id); if (!w.list.length) return false; } },
+    place: { g: 'plantar', t: (n, w) => `Plante algo ${PLACE_W[w.t]}`, v: (w) => S.plantedType[w.t] || 0, n: () => 1, init: (w) => { const ts = freeTypes(G.freeSpots()).filter((t) => t !== 'tree' || S.coins >= 120); if (!ts.length) return false; w.t = pick(ts); } },
+    tree: { g: 'plantar', t: () => 'Plante uma árvore', v: () => S.plantedType.tree || 0, n: () => 1, ok: () => G.freeSpots().some((s) => s.type === 'tree') && SPECIES_LIST.some((sp) => sp.tree && sp.lvl <= lv() && sp.price <= S.coins), w: 1.4 },
+    album: { g: 'plantar', t: () => 'Faça florir uma espécie nova para o álbum', v: () => S.album.length, n: () => 1, ok: () => S.album.length > 2 && !!pickNew(G.freeSpots(), (sp) => !S.album.includes(sp.id) && sp.grow <= 4 * 3600), w: 1.6 },
+    // looking after it
+    water: { g: 'cuidar', t: (n) => `Regue ${n} vezes`, v: () => S.stats.watered, n: () => 3 + Math.min(6, Math.floor(lv() / 2)), ok: () => !S.upg.includes('sprinkler') && thirsty() },
+    collect: { g: 'colher', t: (n) => `Recolha ${n} presentes das plantas`, v: () => S.stats.collected, n: () => Math.max(3, Math.min(5 + lv() * 2, adults().length * 3)), ok: () => adults().length > 0 },
+    collectSp: { g: 'colher', t: (n, w) => `Recolha ${n} presentes de ${SPECIES[w.sp].name}`, v: (w) => S.mast[w.sp] || 0, n: (w) => Math.min(4, 1 + (w.cnt || 1)), ok: () => adults().length > 0,
+      init: (w) => { const ids = adults().map((id) => S.plants[id].sp), sp = pick(ids); if (!sp) return false; w.sp = sp; w.cnt = ids.filter((x) => x === sp).length; } },
+    bloom: { g: 'cuidar', t: (n) => `Veja ${n} plantas desabrocharem`, v: () => S.stats.blooms, n: () => Math.max(1, Math.min(2 + Math.floor(lv() / 3), growingN())), ok: () => S.stats.blooms > 0 && growingN() > 0 },
+    weed: { g: 'cuidar', t: (n) => `Arranque ${n} matinhos`, v: () => S.stats.weeds || 0, n: () => Math.min(2, count(S.weeds)), ok: () => count(S.weeds) > 0 },
+    prune: { g: 'cuidar', t: () => 'Faça uma poda numa flor cansada', v: () => S.stats.prunes || 0, n: () => 1, ok: () => count(S.wilt) > 0 },
+    fert: { g: 'cuidar', t: () => 'Use adubo numa planta que está crescendo', v: () => S.stats.fert || 0, n: () => 1, ok: () => S.adubo > 0 && (growingN() > 0 || G.freeSpots().length > 0) },
+    harvest: { g: 'colher', t: (n) => `Faça ${n} colheitas na horta`, v: () => S.stats.harvests || 0, n: () => 1 + Math.floor(Math.random() * 2), ok: () => Object.keys(S.plants).some((id) => (SPECIES[S.plants[id].sp] || {}).crop) || (has(7) && G.freeSpots().some((s) => s.type === 'veg')), w: 1.3 },
+    star: { g: 'colher', t: () => 'Ganhe uma estrela de mestre com alguma planta', v: () => G.starsTotal(), n: () => 1, ok: () => adults().some((id) => { const k = S.plants[id].sp, m = S.mast[k] || 0, next = (G.STAR || [10, 40, 120]).find((x) => x > m); return next != null && next - m <= 6; }), w: 1.6 },
+    prod: { g: 'colher', t: (n) => `Recolha ${n} vezes o que a criação deixou`, v: () => S.stats.prod || 0, n: () => 2, ok: () => (S.stats.prod || 0) > 0 },
+    // people
+    order: { g: 'gente', t: () => 'Entregue um pedido na banquinha', v: () => S.stats.orders || 0, n: () => 1, ok: () => S.orders.length > 0, w: 1.4 },
+    chat: { g: 'gente', t: () => 'Converse com uma vizinha que vier visitar', v: () => S.stats.chats || 0, n: () => 1, ok: () => Object.keys(S.friends || {}).length > 0 },
+    gift: { g: 'gente', t: () => 'Dê um presente da cesta para uma vizinha', v: () => S.stats.gifts || 0, n: () => 1, ok: () => Object.keys(S.friends || {}).length > 0 && Object.values(S.basket).some((n) => n > 0), w: 1.2 },
+    // the house
+    cook: { g: 'casa', t: () => 'Prepare um prato no fogão', v: () => S.stats.cooked || 0, n: () => 1, ok: () => S.house.rooms.includes('cozinha') && (Object.values(S.basket).some((n) => n > 0) || adults().length > 0), w: 1.4 },
+    furn: { g: 'casa', t: () => 'Coloque algo novo dentro de casa', v: () => S.stats.furn || 0, n: () => 1, ok: () => (S.stats.visits || 0) > 0 },
+    inplant: { g: 'casa', t: () => 'Plante alguma coisa dentro de casa', v: () => S.stats.inplant || 0, n: () => 1, ok: () => (S.stats.visits || 0) > 0 && G.freeSpots().some((s) => s.indoor) },
+    rest: { g: 'casa', t: () => 'Descanse: sente-se um pouco ou tire uma soneca', v: () => (S.stats.sits || 0) + (S.stats.naps || 0), n: () => 1, ok: () => (S.stats.visits || 0) > 0, w: 0.7 },
+    upstairs: { g: 'casa', t: () => 'Suba a escada até o andar de cima', v: () => S.stats.stairs || 0, n: () => 1, ok: () => S.house.rooms.includes('hall2'), w: 0.7 },
+    // just for fun
+    dress: { g: 'mimo', t: () => 'Troque a roupa ou o cabelo da Eliane', v: () => S.stats.dress || 0, n: () => 1, ok: () => true, w: 0.8 },
+    photo: { g: 'mimo', t: () => 'Tire uma foto do jardim (botão da câmera)', v: () => S.stats.photos || 0, n: () => 1, ok: () => true, w: 0.7 },
+    deco: { g: 'mimo', t: () => 'Coloque um enfeite novo no jardim', v: () => S.stats.deco || 0, n: () => 1, ok: () => Object.values(S.stored || {}).some((n) => n > 0) || S.coins >= 60 },
   };
-  const newWishes = () => { const keys = Object.keys(WISH).filter((k) => !WISH[k].ok || WISH[k].ok()), list = []; while (list.length < 3 && keys.length) { const k = keys.splice(Math.floor(Math.random() * keys.length), 1)[0], w = WISH[k]; list.push({ k, goal: w.n(), base: w.v(), r: Math.round(((16 + lv() * 6) * (w.w || 1)) / 5) * 5 }); }
+  // three wishes from three different kinds of thing, not the same as yesterday when there is a choice
+  const newWishes = () => { const prev = new Set((S.wishes && S.wishes.list || []).map((w) => w.k)), groups = new Set(), list = [];
+    let keys = Object.keys(WISH).filter((k) => !WISH[k].ok || WISH[k].ok()); const fresh = keys.filter((k) => !prev.has(k)); if (fresh.length >= 5) keys = fresh;
+    while (list.length < 3 && keys.length) { const k = keys.splice(Math.floor(Math.random() * keys.length), 1)[0], d = WISH[k]; if (groups.has(d.g) && keys.some((x) => !groups.has(WISH[x].g))) continue;
+      const w = { k }; if (d.init && d.init(w) === false) continue; w.goal = Math.max(1, d.n(w)); w.base = d.v(w); w.r = Math.round(((16 + lv() * 6) * (d.w || 1)) / 5) * 5; list.push(w); groups.add(d.g); }
     S.wishes = { day: S.dayKey, list, bonus: false }; };
-  sys.wishes = () => { if (S.stats.planted < 3) return []; if (!S.wishes || S.wishes.day !== S.dayKey || !Array.isArray(S.wishes.list)) newWishes(); return S.wishes.list.filter((w) => WISH[w.k]).map((w) => ({ text: WISH[w.k].t(w.goal), val: Math.max(0, Math.min(w.goal, WISH[w.k].v() - w.base)), goal: w.goal, r: w.r, done: !!w.done })); };
-  const checkWishes = () => { const list = sys.wishes(); if (!list.length) return; let all = true; S.wishes.list.forEach((w, i) => { const q = list[i]; if (!q) return; if (!w.done && q.val >= q.goal) { w.done = true; addCoins(w.r); S.stats.wishes = (S.stats.wishes || 0) + 1; audio.sfx('buy', 0.7); ui.toast(`Desejo do dia realizado: +${w.r} moedas`, 'good'); save(); } if (!w.done) all = false; });
+  sys.wishes = () => { if (S.stats.planted < 3) return []; if (!S.wishes || S.wishes.day !== S.dayKey || !Array.isArray(S.wishes.list)) newWishes();
+    return S.wishes.list.filter((w) => WISH[w.k] && (!w.sp || SPECIES[w.sp])).map((w) => ({ text: WISH[w.k].t(w.goal, w), val: Math.max(0, Math.min(w.goal, WISH[w.k].v(w) - w.base)), goal: w.goal, r: w.r, done: !!w.done })); };
+  const checkWishes = () => { const list = sys.wishes(); if (!list.length) return; let all = true; S.wishes.list.filter((w) => WISH[w.k] && (!w.sp || SPECIES[w.sp])).forEach((w, i) => { const q = list[i]; if (!q) return; if (!w.done && q.val >= q.goal) { w.done = true; addCoins(w.r); S.stats.wishes = (S.stats.wishes || 0) + 1; audio.sfx('buy', 0.7); ui.toast(`Desejo do dia realizado: +${w.r} moedas`, 'good'); save(); } if (!w.done) all = false; });
     if (all && !S.wishes.bonus) { S.wishes.bonus = true; const c = 40 + lv() * 12; addCoins(c); S.adubo += 1; S.stats.wishDays = (S.stats.wishDays || 0) + 1; audio.sfx('levelup', 0.7); ui.toast(`Os três desejos de hoje! Presente: +${c} moedas e 1 adubo. Amanhã tem mais.`, 'good'); save(); } };
 
   // ---------- little care jobs ----------
@@ -178,6 +228,7 @@ export function attachSystems(G, { S, world, fx, audio, gardener, ui, addCoins, 
   const checkAch = () => { for (const a of ACH) { if (S.ach[a.id]) continue; if (a.v(S, G) >= a.goal) { S.ach[a.id] = 1; addCoins(a.r); audio.sfx('levelup', 0.8); ui.achievement(a); sys.log(`Conquista: ${a.name}.`); save(); break; } } };
 
   sys.tick = (dt) => {
+    orderCheckT -= dt; if (orderCheckT < 0) { orderCheckT = 12; tidyOrders(); }
     // orders trickle in
     if (S.stats.collected > 0 && S.orders.length < 3 && Date.now() >= (S.orderT || 0)) { const o = genOrder(); if (o) { S.orders.push(o); if (S.orders.length === 1 && !S.tips.order) { S.tips.order = 1; ui.toast('Chegou um pedido na banquinha de flores!', 'info'); } } S.orderT = Date.now() + 30 * 60000; }
     weedT -= dt; if (weedT < 0) { weedT = rnd(420, 720); spawnWeed(); }
@@ -190,8 +241,10 @@ export function attachSystems(G, { S, world, fx, audio, gardener, ui, addCoins, 
     for (const id in S.weeds) if (!S.plants[id]) delete S.weeds[id];
     for (const id in S.wilt) if (!S.plants[id]) delete S.wilt[id];
     for (let i = 0; i < (away > 8 * 3600 ? 3 : away > 3 * 3600 ? 2 : away > 1800 ? 1 : 0); i++) spawnWeed();
+    tidyOrders();
     if (away > 1800) while (S.stats.collected > 0 && S.orders.length < 3) { const o = genOrder(); if (!o) break; S.orders.push(o); }
   };
+  sys.genOrder = genOrder; sys.newWishes = newWishes; sys.tidyOrders = tidyOrders; sys.WISH = WISH; // used by the tests
   G.sys = sys;
   return sys;
 }

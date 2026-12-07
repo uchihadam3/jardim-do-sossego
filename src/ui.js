@@ -379,7 +379,7 @@ export function createUI({ project, thumbs, audio }) {
     const chips = Object.keys(S.basket).filter((k) => S.basket[k] > 0 && SPECIES[k]).sort((a, b) => S.basket[b] - S.basket[a]);
     const cards = S.orders.map((o) => { const ok = sys.canDeliver(o);
       return `<div class="order ${ok ? 'ok' : ''}"><div class="o-h"><b>${o.who}</b><span>${o.why}</span></div>
-        <div class="o-items">${o.items.map((it) => { const have = Math.min(it.n, S.basket[it.sp] || 0); return `<div class="o-it ${have >= it.n ? 'full' : ''}"><img alt="" ${TH(it.sp)}><b>${have}/${it.n}</b><small>${SPECIES[it.sp].name}</small></div>`; }).join('')}</div>
+        <div class="o-items">${o.items.map((it) => { const have = Math.min(it.n, S.basket[it.sp] || 0); return `<div class="o-it ${have >= it.n ? 'full' : ''}"><img alt="" ${TH(it.sp)}><b>${have}/${it.n}</b><small>${SPECIES[it.sp].name}</small>${have < it.n && !G.count((p) => p.sp === it.sp) ? `<i class="o-tip">plante ${PLACE[(SPECIES[it.sp].spots.find((t) => t !== 'green') || SPECIES[it.sp].spots[0])] || ''}</i>` : ''}</div>`; }).join('')}</div>
         <div class="o-f"><span class="rew">${ICON('coin')}${o.coins}${o.adubo ? ` <i>+ ${o.adubo} adubo</i>` : ''}</span><button class="btn ghost" data-no="${o.id}">Dispensar</button><button class="btn" data-go="${o.id}" ${ok ? '' : 'disabled'}>Entregar</button></div></div>`; }).join('');
     openModal(`<div class="p-h"><h2>Banquinha de flores</h2><button class="x" data-close aria-label="Fechar">${ICON('x')}</button></div>
       <p>Cada presente recolhido põe uma flor na cesta. Junte as que os vizinhos pedem e entregue.</p>
@@ -486,7 +486,7 @@ export function createUI({ project, thumbs, audio }) {
   $('#b-album').onclick = () => { click(); album(); };
   $('#season').onclick = () => { click(); const se = U.game.sys.season(); U.seasonInfo ? U.seasonInfo() : U.toast(`${se.name}, dia ${se.day} de ${se.of}. ${se.line}`, 'info'); };
   $('#b-set').onclick = () => { click(); settings(); };
-  $('#b-photo').onclick = () => { click(); document.body.classList.add('photo'); U.closeCards(); };
+  $('#b-photo').onclick = () => { click(); document.body.classList.add('photo'); U.closeCards(); const S = U.game.state; S.stats.photos = (S.stats.photos || 0) + 1; };
   $('#photo-exit').onclick = () => document.body.classList.remove('photo');
 
   // ---------- zone tags (locked areas) ----------

@@ -54,6 +54,7 @@ function migrateWardrobe(s) {
 export const STOCK_MAX = 3; // presents an adult plant can keep waiting
 export const STAGE_NAMES = ['', 'Brotinho', 'Crescendo', 'Em botão', 'Em flor'];
 
+const UPSTAIRS = new Set(['hall2', 'suite', 'escritorio', 'closet', 'banho2', 'netos', 'leitura', 'terraco']);
 const QUESTS = [
   { t: 'Plante sua primeira flor', goal: 1, v: (s) => s.stats.planted, r: 15 },
   { t: 'Regue a plantinha para ela brotar', goal: 1, v: (s) => s.stats.watered, r: 10 },
@@ -71,7 +72,7 @@ const QUESTS = [
   { t: 'Abra a Horta', goal: 1, v: (s) => +s.zones.includes(7), r: 40 },
   { t: 'Plante uma hortaliça', goal: 1, v: (s, g) => g.count((p, sp) => sp.type === 'veg'), r: 30 },
   { t: 'Tenha 3 espécies diferentes em flor', goal: 3, v: (s, g) => g.bloomSpecies(), r: 40 },
-  { t: 'Compre uma decoração na loja', goal: 1, v: (s) => s.decor.length, r: 40 },
+  { t: 'Coloque um enfeite no jardim (lojinha, Decoração)', goal: 1, v: (s) => s.decor.length + (s.items || []).length, r: 40 },
   { t: 'Compre uma roupa nova no guarda-roupa', goal: 1, v: (s) => s.stats.clothes || 0, r: 40 },
   { t: 'Sente-se um pouco no sofá', goal: 1, v: (s) => s.stats.sits || 0, r: 30 },
   { t: 'Abra os Canteiros do leste', goal: 1, v: (s) => +s.zones.includes(2), r: 60 },
@@ -83,7 +84,7 @@ const QUESTS = [
   { t: 'Abra o Laguinho', goal: 1, v: (s) => +s.zones.includes(3), r: 100 },
   { t: 'Troque o papel de parede ou o piso de um cômodo', goal: 1, v: (s) => s.house.ownW.length + s.house.ownF.length - 2, r: 80 },
   { t: 'Tenha 5 plantas dentro de casa', goal: 5, v: (s, g) => g.home.plants(), r: 100 },
-  { t: 'Plante uma ninfeia no lago', goal: 1, v: (s, g) => g.count((p, sp) => sp.type === 'pond'), r: 60 },
+  { t: 'Plante algo no lago (ninfeia, lótus…)', goal: 1, v: (s, g) => g.count((p, sp) => sp.type === 'pond'), r: 60 },
   { t: 'Álbum: veja 12 espécies florirem', goal: 12, v: (s) => s.album.length, r: 120 },
   { t: 'Deixe a casa com 200 de aconchego', goal: 200, v: (s, g) => g.home.comfort(), r: 150 },
   { t: 'Abra a Alameda dos arcos', goal: 1, v: (s) => +s.zones.includes(4), r: 150 },
@@ -108,12 +109,14 @@ const QUESTS = [
   { t: 'Tenha 20 plantas dentro de casa', goal: 20, v: (s, g) => g.home.plants(), r: 500 },
   { t: 'Tenha 6 cômodos na casa', goal: 6, v: (s) => s.house.rooms.length, r: 600 },
   { t: 'Deixe a casa com 1500 de aconchego', goal: 1500, v: (s, g) => g.home.comfort(), r: 800 },
-  { t: 'Tenha todos os 12 cômodos da casa', goal: 12, v: (s) => s.house.rooms.length, r: 2000 },
+  { t: 'Construa todos os 12 cômodos do térreo', goal: 12, v: (s) => s.house.rooms.filter((id) => !UPSTAIRS.has(id)).length, r: 2000 },
+  { t: 'Construa o segundo andar (escada na sala)', goal: 1, v: (s) => +s.house.rooms.includes('hall2'), r: 800 },
+  { t: 'Tenha todos os cômodos do andar de cima', goal: 8, v: (s) => s.house.rooms.filter((id) => UPSTAIRS.has(id)).length, r: 3000 },
   { t: 'Complete o álbum de flores', goal: SPECIES_LIST.length, v: (s) => s.album.length, r: 1000 },
 ];
 
 const fresh = () => ({ v: 1, coins: 45, xp: 0, zones: [0], decor: [], upg: [], plants: {}, quest: 0, album: [], stats: { planted: 0, watered: 0, collected: 0, blooms: 0, orders: 0, weeds: 0, prunes: 0, fert: 0 }, hour: 8.6, pace: PACE_V, days: 0, dayKey: '', last: Date.now(), t0: Date.now(), tips: {},
-  recent: [], style: { own: [] }, wear: { ...WEAR0 }, tint: {}, own: {}, seedbox: {}, mast: {}, recipes: {}, friends: {}, items: [], stored: {}, basket: {}, orders: [], orderT: 0, adubo: 0, daily: { last: '', streak: 0, best: 0 }, weeds: {}, wilt: {}, ach: {}, log: [], hybrids: [], seen: [], seasonsSeen: [], rare: {}, paint: {}, outfit: {}, settings: { music: 0.6, sfx: 0.8, quality: 'auto', time: 'auto' } });
+  recent: [], style: { own: [] }, wear: { ...WEAR0 }, tint: {}, own: {}, seedbox: {}, mast: {}, recipes: {}, friends: {}, plantedBy: {}, plantedType: {}, items: [], stored: {}, basket: {}, orders: [], orderT: 0, adubo: 0, daily: { last: '', streak: 0, best: 0 }, weeds: {}, wilt: {}, ach: {}, log: [], hybrids: [], seen: [], seasonsSeen: [], rare: {}, paint: {}, outfit: {}, settings: { music: 0.6, sfx: 0.8, quality: 'auto', time: 'auto' } });
 
 // Turns whatever was stored (possibly by an older version of the game) into a complete, current state.
 export function normalize(raw) {
@@ -125,7 +128,7 @@ export function normalize(raw) {
   for (const k of ['zones', 'decor', 'upg', 'album', 'orders', 'log', 'hybrids', 'seen', 'seasonsSeen', 'items', 'recent']) if (!Array.isArray(s[k])) s[k] = fresh()[k];
   for (const k of ['plants', 'tips', 'basket', 'weeds', 'wilt', 'ach', 'rare', 'stored']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
   if (!s.style || !Array.isArray(s.style.own)) s.style = { own: [] };
-  if (oldWardrobe) migrateWardrobe(s); for (const k of ['wear', 'tint', 'own', 'seedbox', 'mast', 'recipes', 'friends']) if (!s[k] || typeof s[k] !== 'object') s[k] = k === 'wear' ? { ...WEAR0 } : {};
+  if (oldWardrobe) migrateWardrobe(s); for (const k of ['wear', 'tint', 'own', 'seedbox', 'mast', 'recipes', 'friends', 'plantedBy', 'plantedType']) if (!s[k] || typeof s[k] !== 'object') s[k] = k === 'wear' ? { ...WEAR0 } : {};
   if (!s.zones.includes(0)) s.zones.unshift(0); if (!s.t0) s.t0 = Date.now();
   return s;
 }
@@ -248,6 +251,10 @@ export function createGame({ scene, world, fx, audio, gardener, nav: gardenNav, 
     { water: () => pushAct('water', spot), remove: () => pushAct('remove', spot), fert: () => G.fertilize(spot) });
   };
   const fits = (s, spot) => s.spots.includes(spot.type) || (spot.type === 'green' && s.spots.includes('pot'));
+  // free places she can plant in right now, and whether a species fits one of them (level or a saved seedling, season, kind of place)
+  G.freeSpots = () => world.spots.filter((s) => live(s) && !s.hidden && !S.plants[s.id] && !s.pending);
+  G.plantable = (sp, free = G.freeSpots()) => !!sp && (!sp.hybrid || S.hybrids.includes(sp.id)) && (sp.lvl <= level() || (S.seedbox[sp.id] || 0) > 0) && free.some((s) => fits(sp, s) && !outOfSeason(sp, s));
+  G.fits = fits; G.outOfSeason = outOfSeason;
   const speciesFor = (spot) => SPECIES_LIST.filter((s) => fits(s, spot) && (!s.hybrid || S.hybrids.includes(s.id))).map((s) => ({ sp: s, box: S.seedbox[s.id] || 0, locked: s.lvl > level() && !S.seedbox[s.id], off: outOfSeason(s, spot), afford: S.coins >= s.price || S.seedbox[s.id] > 0, cat: s.hybrid ? 'rara' : s.veg ? 'horta' : s.foliage ? 'folhagem' : 'flor' }));
   G.speciesFor = speciesFor;
   // empty places that belong to the same bed / window box / shelf as this one (the tapped one first)
@@ -310,7 +317,7 @@ export function createGame({ scene, world, fx, audio, gardener, nav: gardenNav, 
     rotate: () => { const p = G.placing; if (!p) return; p.rot = (p.rot + Math.PI / 4) % (Math.PI * 2); audio.sfx('click', 0.4); showGhost(); },
     confirm: () => { const p = G.placing; if (!p) return; if (!p.ok) { audio.sfx('error'); ui.toast('Aqui não cabe. Toque em outro cantinho do gramado.', 'warn'); return; }
       if (p.mode === 'new') { if (S.coins < p.def.price) { audio.sfx('error'); return; } S.coins -= p.def.price; addXp(8); } else if (p.mode === 'stored') S.stored[p.id] = Math.max(0, (S.stored[p.id] || 0) - 1);
-      const rec = p.mode === 'move' ? p.rec : { k: p.id, x: 0, z: 0, r: 0 }; rec.x = p.x; rec.z = p.z; rec.r = p.rot; if (p.mode !== 'move') S.items.push(rec);
+      const rec = p.mode === 'move' ? p.rec : { k: p.id, x: 0, z: 0, r: 0 }; rec.x = p.x; rec.z = p.z; rec.r = p.rot; if (p.mode !== 'move') { S.items.push(rec); S.stats.deco = (S.stats.deco || 0) + 1; }
       addItem(rec, p.group, true); G.placing = null; ring.visible = false; ui.placeBar(null); nav.invalidate(); audio.sfx(p.mode === 'new' ? 'buy' : 'plant');
       fx.sparkle(new THREE.Vector3(rec.x, 0.5, rec.z), 22, 0xfff0a0, Math.max(0.3, p.def.r * 0.6)); ui.hud(); save(); },
     cancel: () => { const p = G.placing; if (!p) return; if (p.mode === 'move') addItem(p.rec, p.group, false); else scene.remove(p.group); G.placing = null; ring.visible = false; ui.placeBar(null); nav.invalidate(); },
@@ -342,7 +349,7 @@ export function createGame({ scene, world, fx, audio, gardener, nav: gardenNav, 
   const doPlant = (t) => {
     const spot = t.spot; spot.pending = null;
     S.plants[spot.id] = { sp: t.sp, seed: 1 + Math.floor(Math.random() * 9999), grown: 0, wet: 0, giftT: 0, ready: false };
-    S.stats.planted++; if (spot.indoor) S.stats.inplant = (S.stats.inplant || 0) + 1; rebuild(spot); V[spot.id].pop = 0; fx.dust(spot.pos, 12); audio.sfx('plant'); addXp(3); checkQuest(); refreshMarkers(); save();
+    S.stats.planted++; if (spot.indoor) S.stats.inplant = (S.stats.inplant || 0) + 1; S.plantedBy[t.sp] = (S.plantedBy[t.sp] || 0) + 1; { const k = spot.indoor ? 'casa' : spot.type; S.plantedType[k] = (S.plantedType[k] || 0) + 1; } rebuild(spot); V[spot.id].pop = 0; fx.dust(spot.pos, 12); audio.sfx('plant'); addXp(3); checkQuest(); refreshMarkers(); save();
   };
   // mastery: every species earns up to three stars as she keeps looking after it
   const STAR = [10, 40, 120], starsOf = (m) => (m >= STAR[2] ? 3 : m >= STAR[1] ? 2 : m >= STAR[0] ? 1 : 0);
@@ -383,14 +390,14 @@ export function createGame({ scene, world, fx, audio, gardener, nav: gardenNav, 
   G.ward = {
     owns, cur: curId, owned: () => Object.keys(S.own).length,
     put: (slot, id) => { if (id == null) { if (slot !== 'dress') return false; S.wear.dress = null; } else { if (!owns(slot, id)) return false; S.wear[slot] = id; if (slot === 'top' || slot === 'bottom') S.wear.dress = null; }
-      audio.sfx('click', 0.5); G.applyStyle(); save(); return true; },
+      audio.sfx('click', 0.5); S.stats.dress = (S.stats.dress || 0) + 1; G.applyStyle(); save(); return true; },
     buy: (slot, id) => { const pc = piece(slot, id); if (!pc || owns(slot, id)) return false;
       if (level() < pc.lvl) { audio.sfx('error'); ui.toast(`${pc.name} chega no nível ${pc.lvl}`, 'warn'); return false; }
       if (S.coins < pc.price) { audio.sfx('error'); ui.toast(`Faltam ${pc.price - S.coins} moedas para ${pc.name}`, 'warn'); return false; }
       S.coins -= pc.price; S.own[slot + ':' + id] = 1; S.wear[slot] = id; if (slot === 'top' || slot === 'bottom') S.wear.dress = null; S.stats.clothes = (S.stats.clothes || 0) + 1;
       audio.sfx('buy'); G.applyStyle(); fx.burst(gardener.group.position, [pc.c ?? 0xff9ab8, 0xffffff, 0xffe680], 30, 1); gardener.play('cheer', 1.3); addXp(6); ui.hud(); save(); return true; },
-    tint: (slot, id, t) => { if (!owns(slot, id)) return; const k = slot + ':' + id; S.tint[k] = { ...(S.tint[k] || {}), ...t }; G.applyStyle(); save(); },
-    hair: (id) => { S.tint.hair = id; G.applyStyle(); save(); },
+    tint: (slot, id, t) => { if (!owns(slot, id)) return; const k = slot + ':' + id; S.tint[k] = { ...(S.tint[k] || {}), ...t }; S.stats.dress = (S.stats.dress || 0) + 1; G.applyStyle(); save(); },
+    hair: (id) => { S.tint.hair = id; S.stats.dress = (S.stats.dress || 0) + 1; G.applyStyle(); save(); },
     look: (slot) => resolveWear(S.wear, S.tint)[slot],
   };
   const doRemove = (spot) => { const gone = S.plants[spot.id]; if (gone && SPECIES[gone.sp]) { S.seedbox[gone.sp] = Math.min(99, (S.seedbox[gone.sp] || 0) + 1); ui.toast(`Muda de ${SPECIES[gone.sp].name} guardada. Ela volta de graça quando você quiser replantar.`, 'info'); }
