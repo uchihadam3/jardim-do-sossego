@@ -138,23 +138,25 @@ export function attachSystems(G, { S, world, fx, audio, gardener, ui, addCoins, 
     const choose = (ids) => { const a = ids.filter((id) => !used.has(id)); if (!a.length) return null; const liked = a.filter((id) => who.likes(SPECIES[id])), base = liked.length ? liked : a, novel = base.filter((id) => !seen.includes(id)); return pick(novel.length ? novel : base); };
     const rint = (lo, hi) => lo + Math.floor(Math.random() * (Math.max(lo, hi) - lo + 1));
     // how many she could gather: what is spare in the basket plus a few presents from each plant of it she has
-    const qty = (id, lo, hi) => { const plants = (m[id] || {}).n || 0, can = spare(id) + plants * 3 + (plants ? 0 : 2); return rint(lo, Math.max(lo, Math.min(hi, can))); };
+    // big amounts, to use up what piles up in the basket: half or more of what is spare, plus a few presents per plant of it she has
+    const qty = (id, lo, hi) => { const plants = (m[id] || {}).n || 0, sp = spare(id), top = Math.min(hi, sp + plants * 4); if (top < lo) return Math.max(1, top); return rint(Math.min(top, Math.max(lo, Math.ceil(sp * 0.5))), top); };
     const items = [];
-    if (kind === 'now') { const n = Math.min(stock.length, rint(2, 2 + Math.floor(lvl / 4)), 5); for (let i = 0; i < n; i++) { const id = choose(stock); if (!id) break; used.add(id); items.push({ sp: id, n: rint(1, Math.min(spare(id), 4 + Math.floor(lvl / 3))) }); } }
+    if (kind === 'now') { const n = Math.min(stock.length, rint(2, 2 + Math.floor(lvl / 4)), 5); for (let i = 0; i < n; i++) { const id = choose(stock); if (!id) break; used.add(id); const sp = spare(id); items.push({ sp: id, n: rint(Math.max(1, Math.ceil(sp * 0.6)), Math.min(sp, 20)) }); } }
     else if (kind === 'big') { const n = Math.min(6, rint(4, 4 + Math.floor(lvl / 6))); let news = Math.min(2, fresh.length, Math.random() < 0.6 ? 1 : 2);
       for (let i = 0; i < n; i++) { let id = null, isNew = false; if (news > 0 && (i >= n - news || !known.some((k) => !used.has(k)))) { id = choose(fresh); isNew = !!id; if (id) news--; } if (!id) id = choose(stock) || choose(ready); if (!id) { id = choose(fresh); isNew = !!id; } if (!id) break; used.add(id);
-        items.push({ sp: id, n: isNew ? rint(2, 3) : qty(id, 3, 6 + Math.floor(lvl / 2)) }); } }
+        items.push({ sp: id, n: isNew ? rint(2, 4) : qty(id, 5, Math.min(20, 10 + lvl)) }); } }
     else { const n = lvl < 3 ? rint(1, 2) : rint(1, 3 + (lvl >= 8 ? 1 : 0)); let wantNew = fresh.length > 0 && (!known.length || Math.random() < 0.4);
       for (let i = 0; i < n; i++) { let id = null, isNew = false; if (wantNew) { id = choose(fresh); isNew = !!id; wantNew = false; } if (!id) id = choose(Math.random() < 0.6 ? stock : ready) || choose(known); if (!id) break; used.add(id);
-        items.push({ sp: id, n: isNew ? rint(1, 2) : qty(id, 1, 3 + Math.floor(lvl / 2)) }); } }
+        items.push({ sp: id, n: isNew ? rint(2, 4) : qty(id, 3, Math.min(15, 8 + lvl)) }); } }
     if (!items.length) return null;
     S.orderSeen = [...items.map((it) => it.sp), ...seen].slice(0, 30);
-    const value = items.reduce((a, it) => a + it.n * SPECIES[it.sp].gift, 0), mult = kind === 'big' ? 3.4 : kind === 'now' ? 2.2 : 2.6;
-    return { id: Date.now() + Math.floor(Math.random() * 100000), kind, who: who.n, why: kind === 'big' ? pick(BIG_WHY) : pick(who.l), items, coins: Math.round((value * mult + 12) / 5) * 5, xp: items.reduce((a, it) => a + it.n, 0) * (kind === 'big' ? 8 : 5), adubo: kind === 'big' ? 2 : Math.random() < 0.35 ? 1 : 0 };
+    // the pay does not grow as fast as the amounts: the point of a big order is using up the basket, not getting rich
+    const f = (n) => (n <= 3 ? n : 3 + (n - 3) * 0.35), value = items.reduce((a, it) => a + f(it.n) * SPECIES[it.sp].gift, 0), mult = kind === 'big' ? 2.8 : kind === 'now' ? 2.0 : 2.4;
+    return { id: Date.now() + Math.floor(Math.random() * 100000), kind, who: who.n, why: kind === 'big' ? pick(BIG_WHY) : pick(who.l), items, coins: Math.round((value * mult + 12) / 5) * 5, xp: Math.round(items.reduce((a, it) => a + f(it.n), 0) * (kind === 'big' ? 7 : 5)), adubo: kind === 'big' ? 2 : Math.random() < 0.35 ? 1 : 0 };
   };
   // what is left in the basket after the orders can be sold at the little fair (for less than an order pays)
   sys.spare = () => { const reserved = {}; for (const o of S.orders) for (const it of o.items) reserved[it.sp] = (reserved[it.sp] || 0) + it.n; const out = {}; for (const id in S.basket) { const n = (S.basket[id] || 0) - (reserved[id] || 0); if (n > 0 && SPECIES[id]) out[id] = n; } return out; };
-  sys.spareValue = () => { const sp = sys.spare(); let v = 0; for (const id in sp) v += sp[id] * SPECIES[id].gift; return Math.round(v * 0.9); };
+  sys.spareValue = () => { const sp = sys.spare(); let v = 0; for (const id in sp) v += sp[id] * SPECIES[id].gift; return Math.round(v * 0.5); };
   sys.sell = () => { const sp = sys.spare(), v = sys.spareValue(); if (!v) return 0; let n = 0; for (const id in sp) { S.basket[id] -= sp[id]; n += sp[id]; } addCoins(v); addXp(Math.ceil(v / 10)); S.stats.sold = (S.stats.sold || 0) + n; audio.sfx('coin', 0.8); fx.burst(world.things.orders.pos, [0xffe680, 0xffffff], 24, 1.1); ui.toast(`Vendeu ${n} ${n > 1 ? 'itens' : 'item'} na feirinha: +${v} moedas`, 'good'); sys.log(`Vendi ${n} coisas da cesta na feirinha.`); save(); return v; };
   // orders that can no longer be filled are quietly replaced by new ones
   let orderCheckT = 0;
