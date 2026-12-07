@@ -35,7 +35,7 @@ await ev(() => { const g = window.__game; g.state.orders = [{ id: 77, who: 'Mari
 ok('Marina comes for her order and waits', await until(() => window.__game.visitor.waiting && window.__game.visitor.who === 'Marina', 240000));
 await ev(() => window.__game.game.tapThing('visitor')); await until(() => window.__game.ui.cardFor === 'neighbour', 120000); const c1 = await ev(() => window.__game.state.coins);
 ok('the card offers the delivery', await ev(() => !!document.querySelector('#card [data-a="order"]'))); await p.click('#card [data-a="order"]'); await wait(1500);
-r = await ev((c) => { const S = window.__game.state; return { orders: S.orders.length, gain: S.coins - c, basket: S.basket.margarida, pts: S.friends.Marina }; }, c1);
+r = await ev((c) => { const S = window.__game.state; return { orders: S.orders.filter((o) => o.id === 77).length, gain: S.coins - c, basket: S.basket.margarida, pts: S.friends.Marina }; }, c1); // other orders may have arrived meanwhile
 ok('delivering to her pays and counts for the friendship', r.orders === 0 && r.gain >= 50 && r.basket === 1 && r.pts >= 2, JSON.stringify(r)); await ev(() => window.__game.ui.closeCards());
 ok('she goes home after it', await until(() => !window.__game.visitor.here, 300000));
 // 4. the duck family floats on the pond
